@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+import requests, sys, json, re, phonenumbers
+from bs4 import BeautifulSoup
+from selenium import webdriver
+from phonenumbers import geocoder, carrier
+
+def banner():
+    print("""
+    ╔════════════════════════════════╗
+    ║          DOXTERM v2.0          ║
+    ║      Ultimate OSINT Doxxer     ║
+    ╚════════════════════════════════╝
+    """)
+
+def search_email(email):
+    print(f"[+] Hunting email: {email}")
+    # HaveIBeenPwned
+    hibp = requests.get(f"https://haveibeenpwned.com/api/v3/breachedaccount/{email}", headers={"hibp-api-key": "fakekey"})
+    if hibp.status_code == 200:
+        print("[!] PWNED:", hibp.json())
+    # Epieos / Google Dorks
+    urls = [
+        f"https://www.google.com/search?q=%22{email}%22",
+        f"https://epieos.com/?q={email}"
+    ]
+    for u in urls:
+        r = requests.get(u)
+        soup = BeautifulSoup(r.text, 'html.parser')
+        links = [a['href'] for a in soup.find_all('a', href=True)[:10]]
+        print("[+] Links:", links[:5])
+
+def search_phone(phone):
+    print(f"[+] Parsing phone: {phone}")
+    parsed = phonenumbers.parse(phone)
+    print("[+] Location:", geocoder.description_for_number(parsed, "en"))
+    print("[+] Carrier:", carrier.name_for_number(parsed, "en"))
+    # Truecaller scrape (bypass login via selenium)
+    options = webdriver.ChromeOptions()
+    options.add_argument('--headless')
+    driver = webdriver.Chrome(options=options)
+    driver.get(f"https://www.truecaller.com/search/in/{phone}")
+    print("[+] Truecaller Name:", driver.find_element("xpath", "//span[@class='name']").text)
+    driver.quit()
+
+def search_username(user):
+    print(f"[+] Username hunt: {user}")
+    sites = ["instagram.com", "twitter.com", "github.com", "reddit.com", "tiktok.com"]
+    for site in sites:
+        r = requests.get(f"https://{site}/{user}")
+        if r.status_code == 200:
+            print(f"[!] FOUND on {site}")
+
+def search_ip(ip):
+    print(f"[+] IP intel: {ip}")
+    r = requests.get(f"http://ip-api.com/json/{ip}")
+    data = r.json()
+    print(json.dumps(data, indent=2))
+
+if __name__ == "__main__":
+    banner()
+    if len(sys.argv) < 3:
+        print("Usage: python doxterm.py <type> <target>")
+        print("Types: email, phone, username, ip")
+        sys.exit()
+    typ, target = sys.argv[1], sys.argv[2]
+    if typ == "email": search_email(target)
+    elif typ == "phone": search_phone(target)
+    elif typ == "username": search_username(target)
+    elif typ == "ip": search_ip(target)
